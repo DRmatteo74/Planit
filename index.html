@@ -1,0 +1,612 @@
+<!doctype html>
+<html lang="fr">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Planner</title>
+        <script src="https://cdn.tailwindcss.com"></script>
+        <script src="https://unpkg.com/fullcalendar@6.1.11/index.global.min.js"></script>
+        <script type="module" src="https://unpkg.com/emoji-picker-element@1"></script>
+        <script src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js"></script>
+        <style>
+            .fc { font-family: inherit !important; }
+            .fc-toolbar { margin-bottom: 8px !important; }
+            .fc-toolbar-title { font-size: 0.85rem !important; font-weight: 700 !important; color: #111827; }
+            .fc-button, .fc-today-button {
+                background: white !important; color: #374151 !important;
+                border: 1px solid #e5e7eb !important; border-radius: 7px !important;
+                box-shadow: none !important; font-size: 0.72rem !important;
+                padding: 3px 9px !important; transition: background 0.15s !important;
+            }
+            .fc-button:hover { background: #f9fafb !important; }
+            .fc-button-primary:not(:disabled).fc-button-active { background: #f3f4f6 !important; }
+            .fc-col-header-cell { background: #fafafa !important; }
+            .fc-col-header-cell-cushion {
+                color: #6b7280 !important; font-size: 0.7rem !important;
+                font-weight: 600 !important; text-decoration: none !important;
+                text-transform: uppercase; letter-spacing: 0.05em;
+            }
+            .fc-timegrid-slot-label-cushion { font-size: 0.62rem !important; color: #9ca3af !important; }
+            .fc-event { border-radius: 5px !important; border: none !important; }
+            .fc-event-main { padding: 1px 4px !important; }
+            .fc-event-title { font-size: 0.875rem !important; font-weight: 600 !important; }
+            .fc-event-time { font-size: 0.6rem !important; }
+            .fc-scrollgrid, .fc-scrollgrid td, .fc-scrollgrid th { border-color: #e5e7eb !important; }
+            .fc-day-today { background: #fefce8 !important; }
+            .fc-highlight { background: #d1fae5 !important; opacity: 0.5; }
+            .fc-timegrid-now-indicator-line { border-color: #10b981 !important; }
+            /* ✅ .fc-scroller et .fc-scroller-liquid-absolute supprimés */
+            .day-toggle {
+                cursor: pointer; border-radius: 7px; padding: 3px 9px;
+                font-size: 0.72rem; font-weight: 600; border: 1px solid #e5e7eb;
+                transition: all 0.15s; user-select: none;
+            }
+            .day-toggle.active { background: #10b981; color: white; border-color: #10b981; }
+            .day-toggle:not(.active) { background: white; color: #6b7280; }
+        </style>
+    </head>
+    <body
+        class="bg-gray-50 h-screen flex flex-col overflow-hidden"
+        style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;"
+    >
+        <!-- TOPBAR : 2 lignes sur mobile, 1 ligne sur desktop -->
+        <header class="bg-white border-b border-gray-100 px-4 py-2 shadow-sm flex-shrink-0">
+            <!-- Ligne 1 : titre + bouton partager -->
+            <div class="flex items-center gap-3">
+                <input
+                    id="pageTitle" type="text" value="EVG Planner 🎉"
+                    onchange="saveToUrl(); updateDocumentTitle();"
+                    class="text-sm font-bold text-gray-800 bg-transparent border border-transparent outline-none focus:border-emerald-400 focus:bg-gray-50 rounded px-2 py-1 w-40 sm:w-48 transition-colors"
+                    autocomplete="off"
+                />
+                <button
+                    onclick="openShare()"
+                    class="ml-auto bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap"
+                >
+                    🔗 Partager
+                </button>
+            </div>
+            <!-- Ligne 2 : jours + plage horaire -->
+            <div class="flex items-center gap-3 mt-1.5 flex-wrap">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                    <span class="text-xs text-gray-400">Jours :</span>
+                    <div id="dayToggles" class="flex gap-1 flex-wrap"></div>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <span class="text-xs text-gray-400">De</span>
+                    <input id="slotStart" type="time" value="08:00" onchange="updateSlots()"
+                        class="border border-gray-200 rounded-lg px-2 py-1 text-xs outline-none focus:border-emerald-400 bg-gray-50" />
+                    <span class="text-xs text-gray-400">à</span>
+                    <input id="slotEnd" type="time" value="02:00" onchange="updateSlots()"
+                        class="border border-gray-200 rounded-lg px-2 py-1 text-xs outline-none focus:border-emerald-400 bg-gray-50" />
+                </div>
+            </div>
+        </header>
+
+        <!-- CALENDAR -->
+        <main class="flex-1 px-3 pb-3 pt-2 min-h-0 overflow-hidden">
+            <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-2 h-full">
+                <div id="calendar" class="h-full"></div>
+            </div>
+        </main>
+
+        <!-- EVENT MODAL -->
+        <div id="eventModal" class="hidden fixed inset-0 bg-black/20 z-50 flex items-end sm:items-center justify-center sm:p-4 backdrop-blur-sm">
+            <div class="bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-gray-100 w-full sm:max-w-sm p-5 max-h-[90vh] overflow-y-auto">
+                <h2 id="modalTitle" class="text-sm font-bold text-gray-800 mb-4">Nouvelle activité</h2>
+                <div class="space-y-3">
+                    <div>
+                        <label class="text-xs font-medium text-gray-400 block mb-1">Titre</label>
+                        <input id="evTitle" type="text" placeholder="Paintball, Restaurant, Transport..."
+                            autocomplete="off"
+                            class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-50 bg-gray-50 transition" />
+                    </div>
+                    <div class="grid grid-cols-[auto_1fr] gap-3">
+                        <div>
+                            <label class="text-xs font-medium text-gray-400 block mb-1">Emoji</label>
+                            <div class="relative">
+                                <input id="evEmoji" type="text" placeholder="😀" readonly
+                                    onclick="toggleEmojiPicker()"
+                                    class="w-12 text-center border border-gray-200 rounded-lg px-2 py-2 text-sm outline-none focus:border-emerald-400 bg-white cursor-pointer shadow-sm transition" />
+                                <div id="emojiPickerContainer" class="hidden absolute top-full left-0 mt-2 z-50 shadow-xl rounded-xl overflow-hidden border border-gray-100">
+                                    <emoji-picker class="light"></emoji-picker>
+                                </div>
+                            </div>
+                        </div>
+                        <div>
+                            <label class="text-xs font-medium text-gray-400 block mb-1">Notes</label>
+                            <textarea id="evNotes" rows="1" placeholder="Détails..."
+                                class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-50 bg-gray-50 transition resize-y"></textarea>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label class="text-xs font-medium text-gray-400 block mb-1">Début</label>
+                            <input id="evStart" type="time"
+                                class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-emerald-400 bg-gray-50" />
+                        </div>
+                        <div>
+                            <label class="text-xs font-medium text-gray-400 block mb-1">Fin</label>
+                            <input id="evEnd" type="time"
+                                class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-emerald-400 bg-gray-50" />
+                        </div>
+                    </div>
+                    <div>
+                        <label class="text-xs font-medium text-gray-400 block mb-1.5">Couleur</label>
+                        <div id="colorGrid" class="flex flex-wrap gap-1.5 items-center"></div>
+                    </div>
+                </div>
+                <div class="flex items-center justify-between mt-4">
+                    <button id="deleteBtn" onclick="deleteCurrentEvent()"
+                        class="hidden text-xs text-red-400 hover:text-red-600 transition-colors">
+                        🗑 Supprimer
+                    </button>
+                    <div class="flex gap-2 ml-auto">
+                        <button onclick="closeModal()"
+                            class="text-xs text-gray-500 px-3 py-1.5 rounded-lg border border-gray-200 hover:bg-gray-50">
+                            Annuler
+                        </button>
+                        <button onclick="saveEvent()"
+                            class="text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-1.5 rounded-lg">
+                            Enregistrer
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- SHARE MODAL -->
+        <div id="shareModal" class="hidden fixed inset-0 bg-black/20 z-50 flex items-end sm:items-center justify-center sm:p-4 backdrop-blur-sm">
+            <div class="bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-gray-100 w-full sm:max-w-sm p-5">
+                <h2 class="text-sm font-bold text-gray-800 mb-1">🔗 Partager le planning</h2>
+                <div id="shareBox"
+                    class="bg-gray-50 border border-gray-200 rounded-lg p-3 text-xs text-emerald-600 break-all mb-4 select-all cursor-text"></div>
+                <div class="flex justify-end gap-2">
+                    <button onclick="closeShare()"
+                        class="text-xs text-gray-500 px-3 py-1.5 rounded-lg border border-gray-200">Fermer</button>
+                    <button onclick="copyShare()"
+                        class="text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-1.5 rounded-lg">
+                        📋 Copier
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div id="toast"
+            class="fixed bottom-5 left-1/2 -translate-x-1/2 translate-y-10 opacity-0 bg-gray-900 text-white text-xs font-medium px-4 py-2 rounded-full shadow-lg transition-all duration-300 pointer-events-none z-[300] whitespace-nowrap">
+        </div>
+
+        <script>
+            const COLORS = [
+                "#10b981","#3b82f6","#f59e0b","#ef4444","#8b5cf6",
+                "#ec4899","#06b6d4","#f97316","#84cc16","#6366f1",
+            ];
+
+            const ALL_DAYS = [
+                { label: "Lun", dow: 1 }, { label: "Mar", dow: 2 },
+                { label: "Mer", dow: 3 }, { label: "Jeu", dow: 4 },
+                { label: "Ven", dow: 5 }, { label: "Sam", dow: 6 },
+                { label: "Dim", dow: 0 },
+            ];
+
+            let cal,
+                selColor = COLORS[0],
+                editId = null,
+                pendingDateStr = null,
+                pendingStartT = null,
+                pendingEndT = null,
+                isLoading = false;
+
+            let activeDows = new Set([5, 6, 0]);
+
+            // ── Helpers date locales ────────────────────────────────────────
+            function localDateStr(d) {
+                const y = d.getFullYear();
+                const m = String(d.getMonth() + 1).padStart(2, "0");
+                const day = String(d.getDate()).padStart(2, "0");
+                return `${y}-${m}-${day}`;
+            }
+
+            // ── Vue responsive ──────────────────────────────────────────────
+            // Seuil en px en dessous duquel on passe en vue "jour"
+            const MOBILE_BREAKPOINT = 600;
+
+            function getResponsiveView() {
+                return window.innerWidth < MOBILE_BREAKPOINT ? "timeGridDay" : "timeGridWeek";
+            }
+
+            // Format d'en-tête de colonne selon la vue
+            function getDayHeaderFormat(isMobile) {
+                return isMobile
+                    ? { weekday: "long" }                               // "vendredi"
+                    : { weekday: "short", day: "numeric", month: "numeric" }; // "ven. 27/03"
+            }
+
+            function buildDayToggles() {
+                const c = document.getElementById("dayToggles");
+                c.innerHTML = "";
+                ALL_DAYS.forEach((d) => {
+                    const b = document.createElement("div");
+                    b.className = "day-toggle" + (activeDows.has(d.dow) ? " active" : "");
+                    b.textContent = d.label;
+                    b.dataset.dow = d.dow;
+                    b.onclick = () => {
+                        if (activeDows.has(d.dow)) {
+                            if (activeDows.size <= 1) return;
+                            activeDows.delete(d.dow);
+                            b.classList.remove("active");
+                        } else {
+                            activeDows.add(d.dow);
+                            b.classList.add("active");
+                        }
+                        cal.setOption("hiddenDays", getHiddenDays());
+                        saveToUrl();
+                    };
+                    c.appendChild(b);
+                });
+            }
+
+            function getHiddenDays() {
+                return [0, 1, 2, 3, 4, 5, 6].filter((d) => !activeDows.has(d));
+            }
+
+            function updateSlots() {
+                const s = document.getElementById("slotStart").value || "08:00";
+                const e = document.getElementById("slotEnd").value || "02:00";
+                cal.setOption("slotMinTime", s + ":00");
+                const [eh] = e.split(":").map(Number);
+                cal.setOption("slotMaxTime", (eh < 6 ? eh + 24 : eh) + ":" + e.split(":")[1] + ":00");
+                saveToUrl();
+            }
+
+            function updateDocumentTitle() {
+                document.title = document.getElementById("pageTitle").value || "Planner";
+            }
+
+            function toggleEmojiPicker() {
+                document.getElementById("emojiPickerContainer").classList.toggle("hidden");
+            }
+
+            document.addEventListener("DOMContentLoaded", () => {
+                document.querySelector("emoji-picker").addEventListener("emoji-click", (event) => {
+                    document.getElementById("evEmoji").value = event.detail.unicode;
+                    document.getElementById("emojiPickerContainer").classList.add("hidden");
+                });
+
+                buildDayToggles();
+
+                const isMobile = window.innerWidth < MOBILE_BREAKPOINT;
+
+                cal = new FullCalendar.Calendar(document.getElementById("calendar"), {
+                    initialView: getResponsiveView(),
+                    locale: "fr",
+                    firstDay: 1,
+                    hiddenDays: getHiddenDays(),
+                    allDaySlot: false,
+                    slotMinTime: "08:00:00",
+                    slotMaxTime: "26:00:00",
+                    slotDuration: "00:30:00",
+                    slotLabelInterval: "01:00",
+                    snapDuration: "00:15:00",
+                    height: "100%",
+                    editable: true,
+                    selectable: true,
+                    selectMirror: true,
+                    nowIndicator: true,
+                    dayHeaderFormat: getDayHeaderFormat(isMobile),
+                    headerToolbar: { left: "prev,next today", center: "title", right: "" },
+                    buttonText: { today: "Auj." },
+                    eventContent: function (arg) {
+                        const container = document.createElement("div");
+                        container.className = "fc-event-main-container h-full flex flex-col overflow-hidden";
+
+                        const titleEl = document.createElement("div");
+                        titleEl.className = "fc-event-title truncate";
+                        titleEl.innerText = arg.event.title;
+                        container.appendChild(titleEl);
+
+                        if (arg.event.extendedProps.notes) {
+                            const notesEl = document.createElement("div");
+                            notesEl.className = "fc-event-notes text-[0.75rem] opacity-90 leading-tight mt-0.5 line-clamp-2 italic";
+                            notesEl.innerText = arg.event.extendedProps.notes;
+                            container.appendChild(notesEl);
+                        }
+                        return { domNodes: [container] };
+                    },
+                    select(info) {
+                        editId = null;
+                        pendingDateStr = info.startStr.slice(0, 10);
+                        pendingStartT = info.startStr.slice(11, 16);
+                        pendingEndT = info.endStr.slice(11, 16);
+                        document.getElementById("evTitle").value = "";
+                        document.getElementById("evEmoji").value = "";
+                        document.getElementById("evNotes").value = "";
+                        document.getElementById("evStart").value = pendingStartT;
+                        document.getElementById("evEnd").value = pendingEndT;
+                        selColor = COLORS[Math.floor(Math.random() * COLORS.length)];
+                        document.getElementById("deleteBtn").classList.add("hidden");
+                        document.getElementById("modalTitle").textContent = "Nouvelle activité";
+                        buildColorGrid();
+                        showModal();
+                    },
+                    eventClick(info) {
+                        const ev = info.event;
+                        editId = ev.id;
+                        const ep = ev.extendedProps;
+                        document.getElementById("evTitle").value = ep.rawTitle || "";
+                        document.getElementById("evEmoji").value = ep.emoji || "";
+                        document.getElementById("evNotes").value = ep.notes || "";
+                        document.getElementById("evStart").value = fmtTime(ev.start);
+                        document.getElementById("evEnd").value = fmtTime(ev.end);
+                        pendingDateStr = localDateStr(ev.start);
+                        selColor = ev.backgroundColor || COLORS[0];
+                        document.getElementById("deleteBtn").classList.remove("hidden");
+                        document.getElementById("modalTitle").textContent = "Modifier l'activité";
+                        buildColorGrid();
+                        showModal();
+                    },
+                    eventDrop() { saveToUrl(); },
+                    eventResize() { saveToUrl(); },
+                });
+
+                cal.render();
+                goNextFriday();
+                loadFromUrl();
+
+                // ── Responsive : bascule vue selon largeur ──────────────────
+                const ro = new ResizeObserver(() => {
+                    const mobile = window.innerWidth < MOBILE_BREAKPOINT;
+                    const desired = mobile ? "timeGridDay" : "timeGridWeek";
+                    if (cal.view.type !== desired) {
+                        cal.setOption("dayHeaderFormat", getDayHeaderFormat(mobile));
+                        cal.changeView(desired);
+                    }
+                });
+                ro.observe(document.getElementById("calendar"));
+            });
+
+            function goNextFriday() {
+                const n = new Date(), d = n.getDay(), diff = (5 - d + 7) % 7 || 7;
+                const f = new Date(n);
+                f.setDate(n.getDate() + diff);
+                cal.gotoDate(f);
+            }
+
+            function fmtTime(d) {
+                if (!d) return "12:00";
+                return d.toTimeString().slice(0, 5);
+            }
+
+            function fmtDate(d) {
+                if (!d) return "2026-01-01";
+                return localDateStr(d);
+            }
+
+            function mkDate(ds, ts) {
+                return new Date(ds + "T" + (ts || "12:00") + ":00");
+            }
+
+            function buildColorGrid() {
+                const g = document.getElementById("colorGrid");
+                g.innerHTML = "";
+                COLORS.forEach((c) => {
+                    const d = document.createElement("div");
+                    d.style.cssText = `width:20px;height:20px;border-radius:50%;background:${c};cursor:pointer;flex-shrink:0;transition:transform .15s,box-shadow .15s;`;
+                    if (c === selColor)
+                        d.style.cssText += `transform:scale(1.3);box-shadow:0 0 0 2px white,0 0 0 3.5px ${c};`;
+                    d.onclick = () => { selColor = c; buildColorGrid(); };
+                    g.appendChild(d);
+                });
+                const inp = document.createElement("input");
+                inp.type = "color";
+                inp.value = selColor;
+                inp.style.cssText = "width:20px;height:20px;border-radius:50%;border:none;cursor:pointer;padding:0;flex-shrink:0;";
+                inp.oninput = (e) => { selColor = e.target.value; };
+                g.appendChild(inp);
+            }
+
+            function showModal() {
+                document.getElementById("eventModal").classList.remove("hidden");
+                setTimeout(() => document.getElementById("evTitle").focus(), 80);
+            }
+
+            function closeModal() {
+                document.getElementById("eventModal").classList.add("hidden");
+                document.getElementById("emojiPickerContainer").classList.add("hidden");
+                cal.unselect();
+            }
+
+            function saveEvent() {
+                const rawTitle = document.getElementById("evTitle").value.trim();
+                if (!rawTitle) { toast("Donne un titre à l'activité"); return; }
+                const emoji = document.getElementById("evEmoji").value.trim();
+                const title = emoji ? emoji + " " + rawTitle : rawTitle;
+                const startD = mkDate(pendingDateStr, document.getElementById("evStart").value);
+                const endD = mkDate(pendingDateStr, document.getElementById("evEnd").value);
+                if (endD <= startD) { toast("La fin doit être après le début"); return; }
+                const notes = document.getElementById("evNotes").value.trim();
+
+                if (editId) {
+                    const ev = cal.getEventById(editId);
+                    if (ev) {
+                        ev.setProp("title", title);
+                        ev.setStart(startD);
+                        ev.setEnd(endD);
+                        ev.setProp("backgroundColor", selColor);
+                        ev.setProp("borderColor", selColor);
+                        ev.setExtendedProp("emoji", emoji);
+                        ev.setExtendedProp("rawTitle", rawTitle);
+                        ev.setExtendedProp("notes", notes);
+                    }
+                } else {
+                    cal.addEvent({
+                        id: String(Date.now()),
+                        title,
+                        start: startD,
+                        end: endD,
+                        backgroundColor: selColor,
+                        borderColor: selColor,
+                        extendedProps: { emoji, rawTitle, notes },
+                    });
+                }
+                closeModal();
+                saveToUrl();
+            }
+
+            function deleteCurrentEvent() {
+                cal.getEventById(editId)?.remove();
+                closeModal();
+                saveToUrl();
+            }
+
+            function saveToUrl() {
+                if (isLoading) return;
+                const state = {
+                    evs: cal.getEvents().map((ev) => {
+                        const s = ev.start;
+                        const e = ev.end;
+                        const bg = ev.backgroundColor;
+                        return {
+                            i: ev.id,
+                            d: localDateStr(s),
+                            s: s.getHours() * 60 + s.getMinutes(),
+                            e: e.getHours() * 60 + e.getMinutes(),
+                            c: COLORS.indexOf(bg) !== -1 ? COLORS.indexOf(bg) : bg,
+                            t: ev.extendedProps.rawTitle,
+                            m: ev.extendedProps.emoji || undefined,
+                            n: ev.extendedProps.notes || undefined,
+                        };
+                    }),
+                    days: [...activeDows],
+                    pt: document.getElementById("pageTitle").value,
+                    ss: document.getElementById("slotStart").value,
+                    se: document.getElementById("slotEnd").value,
+                };
+                try {
+                    const json = JSON.stringify(state);
+                    const compressed = fflate.strToU8(json);
+                    const zipped = fflate.deflateSync(compressed, { level: 9 });
+                    const b64 = btoa(String.fromCharCode(...zipped))
+                        .replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
+                    history.replaceState(null, "", location.pathname + "#" + b64);
+                } catch (e) {}
+            }
+
+            function isLegacyEv(ev) {
+                return "start" in ev;
+            }
+
+            function loadFromUrl() {
+                const hash = location.hash.slice(1);
+                if (!hash) return;
+                isLoading = true;
+                try {
+                    let state;
+                    // Tentative décompression fflate (nouveau format)
+                    try {
+                        const b64 = hash.replace(/-/g, "+").replace(/_/g, "/");
+                        const binary = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+                        state = JSON.parse(fflate.strFromU8(fflate.inflateSync(binary)));
+                    } catch {
+                        // Fallback LZ-String (ancien format)
+                        let raw = null;
+                        if (typeof LZString !== "undefined") {
+                            raw = LZString.decompressFromEncodedURIComponent(hash);
+                        }
+                        if (!raw) raw = decodeURIComponent(escape(atob(hash)));
+                        state = JSON.parse(raw);
+                    }
+
+                    if (Array.isArray(state.days)) {
+                        activeDows = new Set(state.days);
+                        buildDayToggles();
+                        cal.setOption("hiddenDays", getHiddenDays());
+                    }
+                    if (state.pt) {
+                        document.getElementById("pageTitle").value = state.pt;
+                        updateDocumentTitle();
+                    }
+                    if (state.ss) document.getElementById("slotStart").value = state.ss;
+                    if (state.se) document.getElementById("slotEnd").value = state.se;
+                    updateSlots();
+
+                    const evs = state.evs || [];
+                    if (Array.isArray(evs)) {
+                        evs.forEach((ev) => {
+                            const legacy = isLegacyEv(ev);
+                            let id, title, start, end, bg, emoji, rawTitle, notes;
+
+                            if (legacy) {
+                                if (!ev.start) return;
+                                id       = ev.id;
+                                start    = ev.start;
+                                end      = ev.end;
+                                bg       = ev.bg || ev.bc;
+                                emoji    = ev.ep?.emoji    ?? "";
+                                rawTitle = ev.ep?.rawTitle ?? ev.title ?? "";
+                                notes    = ev.ep?.notes    ?? "";
+                                title    = ev.title || (emoji ? emoji + " " + rawTitle : rawTitle);
+                            } else {
+                                if (!ev.d || ev.s == null) return;
+                                const pad    = (n) => String(n).padStart(2, "0");
+                                const toTime = (mins) => `${pad(Math.floor(mins / 60))}:${pad(mins % 60)}`;
+                                id       = ev.i;
+                                start    = `${ev.d}T${toTime(ev.s)}:00`;
+                                end      = `${ev.d}T${toTime(ev.e)}:00`;
+                                bg       = typeof ev.c === "number" ? COLORS[ev.c] : ev.c;
+                                emoji    = ev.m ?? "";
+                                rawTitle = ev.t ?? "";
+                                notes    = ev.n ?? "";
+                                title    = emoji ? emoji + " " + rawTitle : rawTitle;
+                            }
+
+                            cal.addEvent({
+                                id: id || String(Date.now() + Math.random()),
+                                title, start, end,
+                                backgroundColor: bg,
+                                borderColor: bg,
+                                extendedProps: { emoji, rawTitle, notes },
+                            });
+                        });
+
+                        if (evs.length) {
+                            const firstDate = isLegacyEv(evs[0]) ? evs[0].start?.slice(0, 10) : evs[0].d;
+                            if (firstDate) cal.gotoDate(firstDate);
+                        }
+                    }
+                } catch (e) {
+                    console.warn(e);
+                } finally {
+                    isLoading = false;
+                    saveToUrl();
+                }
+            }
+
+            function openShare() {
+                saveToUrl();
+                document.getElementById("shareBox").textContent = location.href;
+                document.getElementById("shareModal").classList.remove("hidden");
+            }
+            function closeShare() {
+                document.getElementById("shareModal").classList.add("hidden");
+            }
+            function copyShare() {
+                navigator.clipboard.writeText(location.href).then(() => {
+                    toast("Lien copié !");
+                    closeShare();
+                });
+            }
+
+            function toast(msg) {
+                const t = document.getElementById("toast");
+                t.textContent = msg;
+                t.classList.remove("opacity-0", "translate-y-10");
+                t.classList.add("opacity-100", "translate-y-0");
+                setTimeout(() => {
+                    t.classList.add("opacity-0", "translate-y-10");
+                    t.classList.remove("opacity-100", "translate-y-0");
+                }, 2500);
+            }
+        </script>
+    </body>
+</html>
